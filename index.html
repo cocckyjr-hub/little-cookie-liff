@@ -127,6 +127,39 @@
     border: none;
     border-radius: 8px;
   }
+  /* 自動ルール（2026-11-30追加） */
+  .chevron { font-size: 24px; color: #bbb; }
+  .hint { font-size: 12px; color: #888; margin: 4px 0 12px; line-height: 1.5; }
+  button.primary-button { background: #06c755; color: white; }
+  button.danger-button { background: #fdecea; color: #c62828; }
+  #rule-add { width: 100%; margin-bottom: 12px; }
+  .rule-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .rule-description { font-size: 14px; margin: 8px 0 4px; line-height: 1.5; }
+  .rule-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .form-title { font-size: 16px; font-weight: bold; margin: 0 0 8px; }
+  .field-label { display: block; font-size: 13px; font-weight: bold; margin: 14px 0 6px; }
+  .field-label.small { font-weight: normal; color: #555; margin-top: 10px; }
+  .rule-form input[type="text"],
+  .rule-form input[type="number"],
+  .rule-form input[type="date"],
+  .rule-form input[type="time"],
+  .rule-form select,
+  .rule-form textarea {
+    box-sizing: border-box;
+    width: 100%;
+    font-size: 16px;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #ccc;
+    background: white;
+    font-family: inherit;
+  }
+  .inline-row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+  .inline-row input, .inline-row select { flex: 1; min-width: 0; }
+  .action-row select { flex: 0 0 7em; }
+  .inline-row button { padding: 8px 12px; }
+  .weekday-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; font-size: 15px; }
+  .form-error { color: #c62828; font-size: 13px; margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -241,6 +274,9 @@ function renderOverview() {
   list.appendChild(bedtimeCard);
   document.getElementById("on-bedtime-off").addEventListener("click", () => setBedtimeOffEnabled(true));
   document.getElementById("off-bedtime-off").addEventListener("click", () => setBedtimeOffEnabled(false));
+
+  // 「〇〇になったら△△する」自動ルール（2026-11-30追加）
+  renderRulesOverviewCard(list);
 
   fetchStatuses();
   fetchAlarmOverviewStatus();
@@ -922,6 +958,443 @@ async function setAlarmTime() {
   }
 }
 
+// ---------- 自動ルール（「〇〇になったら△△する」、2026-11-30追加） ----------
+//
+// LINEで頼んで作ったルールも、ここで作ったルールも同じ一覧に並ぶ。
+// 一覧（?device=rules）と、作る・直す入力欄（同じ画面の中で開閉）からなる。
+
+const RULES_API = "/api/v1/appliances/automation-rules";
+
+const TRIGGER_LABELS = {
+  schedule: "決まった時刻",
+  home_leave: "家を出たとき",
+  home_arrive: "家に帰ったとき",
+  mail: "メールが届いたとき",
+  calendar: "予定の前・後",
+  device_state: "テレビの状態が続いたとき",
+};
+
+const WEEKDAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const WEEKDAY_NAMES = ["月", "火", "水", "木", "金", "土", "日"];
+
+const RUN_STATUS_LABELS = {
+  pending: "待ち",
+  running: "実行中",
+  done: "実行した",
+  skipped: "条件が合わず見送り",
+  failed: "失敗",
+};
+
+// ルールにはLINEで話した言葉がそのまま入るので、画面へ出す前に記号を無害にする
+function escapeHtml(text) {
+  return String(text ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// 一覧画面のカード（件数だけ出し、タップでルールの画面へ）
+function renderRulesOverviewCard(list) {
+  const card = el(`
+    <div class="card device-card" id="card-rules" style="cursor: pointer;">
+      <div>
+        <div class="device-name">自動ルール</div>
+        <div class="device-status loading" id="status-rules-overview">確認中...</div>
+        <div class="bedtime-note">「〇〇になったら△△する」を自分で作る・直す</div>
+      </div>
+      <div class="chevron">›</div>
+    </div>
+  `);
+  card.addEventListener("click", () => {
+    location.href = "?device=rules";
+  });
+  list.appendChild(card);
+  fetchRulesOverviewStatus();
+}
+
+async function fetchRulesOverviewStatus() {
+  const statusEl = document.getElementById("status-rules-overview");
+  if (!statusEl) return;
+
+  try {
+    const data = await callApi(RULES_API);
+    const enabledCount = data.rules.filter((rule) => rule.enabled).length;
+    statusEl.classList.remove("loading", "error");
+    statusEl.textContent = data.rules.length
+      ? `${data.rules.length}件（動いているのは${enabledCount}件）`
+      : "まだありません";
+  } catch (error) {
+    statusEl.classList.remove("loading");
+    statusEl.classList.add("error");
+    statusEl.textContent = "取得できませんでした";
+  }
+}
+
+// ルールの画面（一覧＋入力欄）
+let loadedRules = [];
+
+function renderRulesDetail() {
+  app.appendChild(el(`<a class="back-link" href="?">← 一覧へ戻る</a>`));
+  app.appendChild(el(`<h1>自動ルール</h1>`));
+  app.appendChild(el(`
+    <p class="hint">決まった時刻・家を出た/帰った・メール・予定・テレビの状態をきっかけに、LINEで知らせたり、家電などを動かしたりします。LINEで「平日の朝7時、雨なら傘って言って」のように頼んでも作れます。</p>
+  `));
+
+  const addButton = el(`<button class="primary-button" id="rule-add">＋ 新しいルールを作る</button>`);
+  addButton.addEventListener("click", () => openRuleForm(null));
+  app.appendChild(addButton);
+
+  app.appendChild(el(`<div id="rule-form-area"></div>`));
+  app.appendChild(el(`<div id="rule-list"><div class="card">読み込み中...</div></div>`));
+
+  loadRules();
+}
+
+async function loadRules() {
+  const listEl = document.getElementById("rule-list");
+  try {
+    const data = await callApi(RULES_API);
+    loadedRules = data.rules;
+    renderRuleList();
+  } catch (error) {
+    listEl.innerHTML = `<div class="card">取得できませんでした（${escapeHtml(error.message)}）</div>`;
+  }
+}
+
+function renderRuleList() {
+  const listEl = document.getElementById("rule-list");
+  listEl.innerHTML = "";
+
+  if (!loadedRules.length) {
+    listEl.appendChild(el(`<div class="card">まだルールはありません。</div>`));
+    return;
+  }
+
+  for (const rule of loadedRules) {
+    const lastRun = rule.last_run
+      ? `最後: ${escapeHtml(rule.last_run.at.replace("T", " "))} ${escapeHtml(RUN_STATUS_LABELS[rule.last_run.status] || rule.last_run.status)}`
+      : "まだ動いていません";
+    const card = el(`
+      <div class="card rule-card">
+        <div class="rule-head">
+          <div class="device-name">${escapeHtml(rule.title)}</div>
+          <div class="buttons">
+            <button class="on-button ${rule.enabled ? "active" : ""}" data-role="on">ON</button>
+            <button class="off-button ${rule.enabled ? "" : "active"}" data-role="off">OFF</button>
+          </div>
+        </div>
+        <div class="rule-description">${escapeHtml(rule.description)}</div>
+        <div class="bedtime-note">${lastRun}</div>
+        <div class="rule-actions">
+          <button data-role="edit">直す</button>
+          <button class="danger-button" data-role="delete">消す</button>
+        </div>
+      </div>
+    `);
+    card.querySelector('[data-role="on"]').addEventListener("click", () => setRuleEnabled(rule, true));
+    card.querySelector('[data-role="off"]').addEventListener("click", () => setRuleEnabled(rule, false));
+    card.querySelector('[data-role="edit"]').addEventListener("click", () => openRuleForm(rule));
+    card.querySelector('[data-role="delete"]').addEventListener("click", () => deleteRule(rule));
+    listEl.appendChild(card);
+  }
+}
+
+async function setRuleEnabled(rule, enabled) {
+  try {
+    await callApi(`${RULES_API}/${rule.rule_id}/enabled`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    });
+    await loadRules();
+  } catch (error) {
+    alert("切り替えられませんでした");
+  }
+}
+
+async function deleteRule(rule) {
+  if (!confirm(`「${rule.title}」を消しますか？`)) return;
+  try {
+    await callApi(`${RULES_API}/${rule.rule_id}`, { method: "DELETE" });
+    closeRuleForm();
+    await loadRules();
+  } catch (error) {
+    alert("消せませんでした");
+  }
+}
+
+// ---------- 作る・直す入力欄 ----------
+
+function closeRuleForm() {
+  const area = document.getElementById("rule-form-area");
+  if (area) area.innerHTML = "";
+  const addButton = document.getElementById("rule-add");
+  if (addButton) addButton.style.display = "";
+}
+
+// rule が null なら新しく作る。あれば、その中身を入れた状態で開く
+function openRuleForm(rule) {
+  const area = document.getElementById("rule-form-area");
+  area.innerHTML = "";
+  document.getElementById("rule-add").style.display = "none";
+
+  const triggerOptions = Object.entries(TRIGGER_LABELS)
+    .map(([key, label]) => `<option value="${key}">${label}</option>`)
+    .join("");
+
+  const form = el(`
+    <div class="card rule-form">
+      <p class="form-title">${rule ? "ルールを直す" : "新しいルール"}</p>
+
+      <label class="field-label">名前</label>
+      <input type="text" id="rule-title" placeholder="例: 雨の朝の傘" />
+
+      <label class="field-label">きっかけ</label>
+      <select id="rule-trigger-type">${triggerOptions}</select>
+      <div id="rule-trigger-fields"></div>
+
+      <label class="field-label">条件（なければ空欄。毎回動きます）</label>
+      <textarea id="rule-condition" rows="2" placeholder="例: 今日の降水確率が50%以上 ／ 家にいない ／ テレビがついている"></textarea>
+      <p class="hint">普通の言葉で書けます。動く直前にAIが天気予報・家にいるか・テレビ・今日の予定を見て判断します。</p>
+
+      <label class="field-label">すること（「知らせる」はLINEで送る文）</label>
+      <div id="rule-actions"></div>
+      <button id="rule-action-add">＋ することを足す</button>
+      <p class="hint">「実行する」は、LINEで頼んだのと同じように動きます（例: エアコンを消して、テレビを消して）。</p>
+
+      <div id="rule-form-error" class="form-error"></div>
+      <div class="rule-actions">
+        <button class="primary-button" id="rule-save">${rule ? "保存する" : "作る"}</button>
+        <button id="rule-cancel">やめる</button>
+      </div>
+    </div>
+  `);
+  area.appendChild(form);
+
+  const typeSelect = document.getElementById("rule-trigger-type");
+  typeSelect.addEventListener("change", () => renderTriggerFields(typeSelect.value, {}));
+  document.getElementById("rule-action-add").addEventListener("click", () => addActionRow({ type: "notify", text: "" }));
+  document.getElementById("rule-cancel").addEventListener("click", closeRuleForm);
+  document.getElementById("rule-save").addEventListener("click", () => saveRule(rule));
+
+  document.getElementById("rule-title").value = rule ? rule.title : "";
+  document.getElementById("rule-condition").value = rule ? rule.condition : "";
+  typeSelect.value = rule ? rule.trigger_type : "schedule";
+  renderTriggerFields(typeSelect.value, rule ? rule.trigger_config : {});
+  const actions = rule ? rule.actions : [{ type: "notify", text: "" }];
+  actions.forEach(addActionRow);
+
+  form.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// きっかけの種類ごとの入力欄
+function renderTriggerFields(type, config) {
+  const box = document.getElementById("rule-trigger-fields");
+  box.innerHTML = "";
+
+  if (type === "schedule") {
+    const days = config.days || "daily";
+    const repeat = config.date ? "once" : Array.isArray(days) ? "custom" : days;
+    box.appendChild(el(`
+      <div>
+        <label class="field-label small">時刻</label>
+        <div id="rule-times"></div>
+        <button id="rule-time-add">＋ 時刻を足す</button>
+        <label class="field-label small">くり返し</label>
+        <select id="rule-repeat">
+          <option value="daily">毎日</option>
+          <option value="weekdays">平日（月〜金）</option>
+          <option value="weekends">土日</option>
+          <option value="custom">曜日を選ぶ</option>
+          <option value="once">1回だけ（日付を選ぶ）</option>
+        </select>
+        <div id="rule-weekdays" class="weekday-row">
+          ${WEEKDAY_KEYS.map((key, index) => `
+            <label><input type="checkbox" value="${key}" ${Array.isArray(days) && days.includes(key) ? "checked" : ""} />${WEEKDAY_NAMES[index]}</label>
+          `).join("")}
+        </div>
+        <input type="date" id="rule-date" value="${escapeHtml(config.date || "")}" />
+      </div>
+    `));
+    (config.times && config.times.length ? config.times : ["07:00"]).forEach(addTimeInput);
+    document.getElementById("rule-time-add").addEventListener("click", () => addTimeInput(""));
+    const repeatSelect = document.getElementById("rule-repeat");
+    repeatSelect.value = repeat;
+    const syncRepeat = () => {
+      document.getElementById("rule-weekdays").style.display = repeatSelect.value === "custom" ? "" : "none";
+      document.getElementById("rule-date").style.display = repeatSelect.value === "once" ? "" : "none";
+    };
+    repeatSelect.addEventListener("change", syncRepeat);
+    syncRepeat();
+  } else if (type === "home_leave" || type === "home_arrive") {
+    box.appendChild(el(`
+      <div>
+        <label class="field-label small">何分後に（0ならすぐ）</label>
+        <input type="number" id="rule-delay" min="0" max="1440" value="${Number(config.delay_minutes || 0)}" />
+        <p class="hint">家にいるか外出中かは、玄関センサーと位置情報で判断します。</p>
+      </div>
+    `));
+  } else if (type === "mail") {
+    box.appendChild(el(`
+      <div>
+        <label class="field-label small">件名・本文に含む言葉（空白で区切ると全部を含むもの）</label>
+        <input type="text" id="rule-mail-keywords" value="${escapeHtml(config.keywords || "")}" placeholder="例: 搭乗 案内" />
+        <label class="field-label small">差出人（名前やアドレスの一部）</label>
+        <input type="text" id="rule-mail-sender" value="${escapeHtml(config.sender || "")}" placeholder="例: Peach" />
+        <p class="hint">どちらか片方だけでも大丈夫です。Gmail・Yahoo!・iCloudを5分おきに見ます。</p>
+      </div>
+    `));
+  } else if (type === "calendar") {
+    box.appendChild(el(`
+      <div>
+        <label class="field-label small">予定の名前に含む言葉（空欄なら全部の予定）</label>
+        <input type="text" id="rule-cal-keyword" value="${escapeHtml(config.keyword || "")}" placeholder="例: 会議" />
+        <label class="field-label small">いつ</label>
+        <select id="rule-cal-when">
+          <option value="before_start">始まる前</option>
+          <option value="after_end">終わった後</option>
+        </select>
+        <label class="field-label small">何分（0なら始まる/終わるとき）</label>
+        <input type="number" id="rule-cal-minutes" min="0" max="1440" value="${Number(config.minutes || 0)}" />
+      </div>
+    `));
+    document.getElementById("rule-cal-when").value = config.when || "before_start";
+  } else if (type === "device_state") {
+    box.appendChild(el(`
+      <div>
+        <label class="field-label small">テレビが</label>
+        <select id="rule-device-state">
+          <option value="on">ついたまま</option>
+          <option value="off">消えたまま</option>
+        </select>
+        <label class="field-label small">何分たったら（5分以上）</label>
+        <input type="number" id="rule-device-minutes" min="5" max="1440" value="${Number(config.for_minutes || 120)}" />
+        <p class="hint">見張れるのは、今はテレビの電源だけです。</p>
+      </div>
+    `));
+    document.getElementById("rule-device-state").value = config.state || "on";
+  }
+}
+
+function addTimeInput(value) {
+  const row = el(`
+    <div class="inline-row">
+      <input type="time" value="${escapeHtml(value)}" />
+      <button>×</button>
+    </div>
+  `);
+  row.querySelector("button").addEventListener("click", () => row.remove());
+  document.getElementById("rule-times").appendChild(row);
+}
+
+function addActionRow(action) {
+  const container = document.getElementById("rule-actions");
+  const row = el(`
+    <div class="inline-row action-row">
+      <select>
+        <option value="notify">知らせる</option>
+        <option value="command">実行する</option>
+      </select>
+      <input type="text" placeholder="例: 傘を持って ／ エアコンを消して" value="${escapeHtml(action.text)}" />
+      <button>×</button>
+    </div>
+  `);
+  row.querySelector("select").value = action.type;
+  row.querySelector("button").addEventListener("click", () => row.remove());
+  container.appendChild(row);
+}
+
+// 入力欄の中身を、サーバーに送る形（automation_rule_service のルールの形）にまとめる
+function collectTriggerConfig(type) {
+  if (type === "schedule") {
+    const times = [...document.querySelectorAll("#rule-times input")].map((input) => input.value).filter(Boolean);
+    const repeat = document.getElementById("rule-repeat").value;
+    const config = { times, days: repeat };
+    if (repeat === "custom") {
+      config.days = [...document.querySelectorAll("#rule-weekdays input:checked")].map((input) => input.value);
+    } else if (repeat === "once") {
+      config.days = "daily";
+      config.date = document.getElementById("rule-date").value;
+      if (!config.date) throw new Error("日付を選んでください");
+    }
+    if (!times.length) throw new Error("時刻を入れてください");
+    if (Array.isArray(config.days) && !config.days.length) throw new Error("曜日を選んでください");
+    return config;
+  }
+  if (type === "home_leave" || type === "home_arrive") {
+    return { delay_minutes: Number(document.getElementById("rule-delay").value || 0) };
+  }
+  if (type === "mail") {
+    return {
+      keywords: document.getElementById("rule-mail-keywords").value,
+      sender: document.getElementById("rule-mail-sender").value,
+    };
+  }
+  if (type === "calendar") {
+    return {
+      keyword: document.getElementById("rule-cal-keyword").value,
+      when: document.getElementById("rule-cal-when").value,
+      minutes: Number(document.getElementById("rule-cal-minutes").value || 0),
+    };
+  }
+  return {
+    device: "tv",
+    state: document.getElementById("rule-device-state").value,
+    for_minutes: Number(document.getElementById("rule-device-minutes").value || 5),
+  };
+}
+
+async function saveRule(rule) {
+  const errorEl = document.getElementById("rule-form-error");
+  errorEl.textContent = "";
+  const saveButton = document.getElementById("rule-save");
+
+  let body;
+  try {
+    const type = document.getElementById("rule-trigger-type").value;
+    const actions = [...document.querySelectorAll("#rule-actions .action-row")]
+      .map((row) => ({ type: row.querySelector("select").value, text: row.querySelector("input").value.trim() }))
+      .filter((action) => action.text);
+    if (!actions.length) throw new Error("することを1つ以上入れてください");
+    body = {
+      title: document.getElementById("rule-title").value.trim() || TRIGGER_LABELS[type],
+      trigger_type: type,
+      trigger_config: collectTriggerConfig(type),
+      condition: document.getElementById("rule-condition").value.trim(),
+      actions,
+    };
+  } catch (error) {
+    errorEl.textContent = error.message;
+    return;
+  }
+
+  saveButton.disabled = true;
+  try {
+    const response = await fetch(API_BASE + (rule ? `${RULES_API}/${rule.rule_id}` : RULES_API), {
+      method: rule ? "PUT" : "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "ngrok-skip-browser-warning": "true",
+        Authorization: `Bearer ${liff.getAccessToken()}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      // サーバーが形の間違いを日本語で返すので、そのまま見せる
+      throw new Error(data.message || data.detail || "保存できませんでした");
+    }
+    closeRuleForm();
+    await loadRules();
+  } catch (error) {
+    errorEl.textContent = error.message;
+  } finally {
+    saveButton.disabled = false;
+  }
+}
+
 // ---------- 起動時のルーティング ----------
 //
 // リッチメニューのボタンは https://liff.line.me/{liffId}?device=lighting
@@ -951,6 +1424,8 @@ liff.init({ liffId: "2010907901-q0rIoeNw" })
       renderChromecastDetail();
     } else if (currentDevice === "alarm") {
       renderAlarmDetail();
+    } else if (currentDevice === "rules") {
+      renderRulesDetail();
     } else {
       renderOverview();
     }
