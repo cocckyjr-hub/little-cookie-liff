@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ダッシュボード</title>
+<style>
+  body {
+    margin: 0;
+    padding: 0 0 40px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #f5f5f5;
+    color: #222;
+    line-height: 1.5;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: #f5f5f5;
+    padding: 12px 16px 0;
+  }
+  h1 { font-size: 18px; margin: 0 0 10px; }
+  h2 { font-size: 14px; margin: 20px 0 8px; color: #666; }
+  main { padding: 0 16px; }
+  .tabs { display: flex; gap: 6px; padding-bottom: 10px; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: 1 0 auto;
+    border: none;
+    border-radius: 18px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: bold;
+    background: #e4e4e4;
+    color: #555;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .tab.active { background: #06c755; color: white; }
+  .tab .count {
+    display: inline-block;
+    min-width: 16px;
+    margin-left: 3px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: #cc3300;
+    color: white;
+    font-size: 11px;
+  }
+  .card {
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    padding: 12px 14px;
+    margin-bottom: 10px;
+  }
+  .list {
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    overflow: hidden;
+  }
+  .row { padding: 10px 14px; border-bottom: 1px solid #eee; font-size: 14px; word-break: break-all; }
+  .row:last-child { border-bottom: none; }
+  .row.clickable { cursor: pointer; }
+  .row-head { display: flex; gap: 8px; align-items: baseline; }
+  .row-time { font-size: 12px; color: #888; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  .row-title { flex: 1; min-width: 0; }
+  .row-sub { font-size: 12px; color: #888; margin-top: 2px; }
+  .row-detail {
+    font-size: 12px;
+    color: #555;
+    margin-top: 4px;
+    white-space: pre-wrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .row.open .row-detail { display: block; -webkit-line-clamp: unset; }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 10px;
+    background: #e0e0e0;
+    color: #333;
+    margin-left: 4px;
+    vertical-align: 1px;
+    white-space: nowrap;
+  }
+  .badge.on { background: #06c755; color: white; }
+  .badge.off { background: #bbb; color: white; }
+  .badge.warn { background: #cc3300; color: white; }
+  .cat { font-size: 10px; font-weight: bold; padding: 1px 6px; border-radius: 6px; margin-right: 4px; vertical-align: 1px; }
+  .cat-通知 { background: #e3f1ff; color: #1a6fc4; }
+  .cat-記憶 { background: #f3e8ff; color: #7b3fc4; }
+  .cat-自動操作 { background: #e6f7ec; color: #0a8a3a; }
+  .cat-整理・学習 { background: #fff2dc; color: #b06a00; }
+  .date-label { font-size: 13px; font-weight: bold; color: #444; margin: 16px 0 6px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 6px; }
+  .chip {
+    border: 1px solid #ccc;
+    background: white;
+    border-radius: 16px;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: #555;
+    cursor: pointer;
+  }
+  .chip.active { background: #222; border-color: #222; color: white; }
+  details { margin-bottom: 10px; }
+  details > summary {
+    list-style: none;
+    cursor: pointer;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    padding: 12px 14px;
+    font-weight: bold;
+    font-size: 15px;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::after { content: "＋"; float: right; color: #999; }
+  details[open] > summary::after { content: "－"; }
+  details[open] > summary { border-radius: 12px 12px 0 0; box-shadow: none; border-bottom: 1px solid #eee; }
+  details[open] > .list, details[open] > .card { border-radius: 0 0 12px 12px; }
+  pre {
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-family: inherit;
+    font-size: 13px;
+    margin: 0;
+  }
+  input, select {
+    font-family: inherit;
+    font-size: 16px;
+    padding: 9px 10px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    background: white;
+    box-sizing: border-box;
+  }
+  input { width: 100%; margin: 4px 0 12px; }
+  .empty { padding: 16px; font-size: 13px; color: #999; text-align: center; }
+  .muted { font-size: 12px; color: #999; }
+  .error { color: #cc3300; padding: 16px; }
+  .summary-number { font-size: 28px; font-weight: bold; line-height: 1.2; }
+  .summary-sub { font-size: 13px; color: #666; }
+  /* API使用量 */
+  .month-nav { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
+  .month-nav button {
+    border: none;
+    background: white;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    border-radius: 18px;
+    width: 40px;
+    height: 36px;
+    font-size: 18px;
+    cursor: pointer;
+  }
+  .month-nav button:disabled { opacity: 0.3; }
+  .month-title { font-size: 17px; font-weight: bold; }
+  .calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .weekday { text-align: center; font-size: 11px; color: #888; padding-bottom: 2px; }
+  .weekday.sun { color: #cc3300; }
+  .weekday.sat { color: #1a6fc4; }
+  .day {
+    border-radius: 8px;
+    min-height: 46px;
+    padding: 3px 2px;
+    text-align: center;
+    background: #fafafa;
+    cursor: pointer;
+    border: 2px solid transparent;
+    box-sizing: border-box;
+  }
+  .day.blank { background: transparent; cursor: default; }
+  .day.future { color: #ccc; cursor: default; }
+  .day.selected { border-color: #222; }
+  .day-number { font-size: 11px; color: #666; }
+  .day-amount { font-size: 11px; font-weight: bold; letter-spacing: -0.3px; }
+  .bar { height: 6px; border-radius: 3px; background: #eee; overflow: hidden; margin-top: 4px; }
+  .bar > div { height: 100%; background: #06c755; }
+  .group-row { padding: 10px 14px; border-bottom: 1px solid #eee; }
+  .group-row:last-child { border-bottom: none; }
+  .group-head { display: flex; justify-content: space-between; font-size: 14px; gap: 8px; }
+  .group-parts { font-size: 12px; color: #888; margin-top: 4px; }
+  .group-parts div { display: flex; justify-content: space-between; }
+  .item-body { font-size: 13px; color: #444; margin-top: 6px; display: none; }
+  .row.open .item-body { display: block; }
+  .item-body p { margin: 4px 0; }
+  .item-body b { color: #666; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ダッシュボード</h1>
+  <div class="tabs" id="tabs"></div>
+</header>
+<main id="app">読み込み中…</main>
+
+<script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script>
+const app = document.getElementById("app");
+const tabsNode = document.getElementById("tabs");
+
+// APIの呼び出し先（URLの先頭部分）。サーバーから配信するときは空文字
+// （同じ場所）、GitHub Pagesから配信するときはngrokのURLが入る
+// （app/web/liff_page.py・scripts/publish_liff_pages.py）
+const API_BASE = "https://agreeable-bullion-survey.ngrok-free.dev";
+
+const TABS = [
+  { key: "activity", label: "最近の行動" },
+  { key: "rules", label: "ルール" },
+  { key: "troubles", label: "不調" },
+  { key: "usage", label: "API使用量" },
+  { key: "capabilities", label: "できること" },
+];
+
+let currentTab = "activity";
+let troubleCount = null;
+// タブごとに読み込んだ内容（タブを行き来しても読み直さない）
+const loaded = {};
+// 最近の行動: 絞り込みと日数
+let activityFilter = "すべて";
+let activityDays = 7;
+// API使用量: 表示中の月（"2026-12"、nullは今月）と選んだ日
+let usageMonth = null;
+let usageSelectedDate = null;
+const usageCache = {};
+// できること: 検索欄の文字
+let capabilitySearch = "";
+
+// ---------- 共通の部品 ----------
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+function formatDate(isoText) {
+  if (!isoText) return "";
+  const [year, month, day] = isoText.slice(0, 10).split("-");
+  return `${year}/${Number(month)}/${Number(day)}`;
+}
+
+function formatDateWithWeekday(isoText) {
+  const [year, month, day] = isoText.slice(0, 10).split("-").map(Number);
+  const weekday = WEEKDAYS[new Date(year, month - 1, day).getDay()];
+  return `${month}月${day}日（${weekday}）`;
+}
+
+function formatTime(isoText) {
+  return isoText && isoText.length >= 16 ? isoText.slice(11, 16) : "";
+}
+
+function formatDateTime(isoText) {
+  if (!isoText) return "";
+  return `${formatDate(isoText)} ${formatTime(isoText)}`;
+}
+
+function emptyText(text) {
+  const list = element("div", "list");
+  list.appendChild(element("div", "empty", text));
+  return list;
+}
+
+// 押すと詳しい中身が開く行
+function expandableRow(time, titleNodes, detail, extraClass) {
+  const row = element("div", "row" + (detail ? " clickable" : "") + (extraClass ? " " + extraClass : ""));
+  const head = element("div", "row-head");
+  if (time) head.appendChild(element("span", "row-time", time));
+  const title = element("span", "row-title");
+  titleNodes.forEach((node) => title.appendChild(typeof node === "string" ? document.createTextNode(node) : node));
+  head.appendChild(title);
+  row.appendChild(head);
+  if (detail) {
+    row.appendChild(element("div", "row-detail", detail));
+    row.addEventListener("click", () => row.classList.toggle("open"));
+  }
+  return row;
+}
+
+// ---------- APIの呼び出し（本人確認のためLINEのアクセストークンを付ける） ----------
+//
+// ngrok無料プランの警告ページを飛ばすため"ngrok-skip-browser-warning"を付ける
+// （家電操作・フィナンシャルサポート・インベントリ・プロフィールと同じ対策）
+
+async function callApi(path) {
+  const response = await fetch(API_BASE + path, {
+    headers: {
+      "Content-Type": "application/json",
+      "ngrok-skip-browser-warning": "true",
+      Authorization: `Bearer ${liff.getAccessToken()}`,
+    },
+  });
+  const text = await response.text();
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`サーバーから想定外の応答がありました（${response.status}）`);
+  }
+  if (!response.ok) throw new Error(body.message || "通信に失敗しました");
+  return body;
+}
+
+// ---------- タブ ----------
+
+function renderTabs() {
+  tabsNode.textContent = "";
+  TABS.forEach((tab) => {
+    const button = element("button", "tab" + (tab.key === currentTab ? " active" : ""), tab.label);
+    if (tab.key === "troubles" && troubleCount) {
+      button.appendChild(element("span", "count", String(troubleCount)));
+    }
+    button.addEventListener("click", () => {
+      currentTab = tab.key;
+      try { localStorage.setItem("dashboardTab", currentTab); } catch (error) {}
+      showTab();
+    });
+    tabsNode.appendChild(button);
+  });
+}
+
+function tabPath(key) {
+  if (key === "activity") return `/api/v1/dashboard/activity?days=${activityDays}`;
+  if (key === "usage") return "/api/v1/dashboard/usage" + (usageMonth ? `?month=${usageMonth}` : "");
+  return `/api/v1/dashboard/${key}`;
+}
+
+async function showTab() {
+  renderTabs();
+  window.scrollTo(0, 0);
+  const key = currentTab;
+
+  if (!loaded[key]) {
+    app.className = "";
+    app.textContent = key === "usage" ? "OpenAIから使用量を取り寄せています…" : "読み込み中…";
+    try {
+      loaded[key] = await callApi(tabPath(key));
+    } catch (error) {
+      // 月を切り替えて失敗したときは、次に開いたときは今月に戻す
+      if (key === "usage") usageMonth = null;
+      if (key !== currentTab) return;
+      app.textContent = "読み込みに失敗しました: " + error.message;
+      app.className = "error";
+      return;
+    }
+    if (key === "usage") usageCache[loaded.usage.month] = loaded.usage;
+  }
+
+  // 読み込み中に別のタブへ移っていたら、そちらの表示に任せる
+  if (key !== currentTab) return;
+
+  app.className = "";
+  app.textContent = "";
+  RENDERERS[key](loaded[key]);
+}
+
+// ---------- 最近の行動 ----------
+
+function renderActivityTab(data) {
+  app.appendChild(
+    element("p", "muted", "リトルクッキーが最近やったことです。行を押すと中身が開きます。")
+  );
+
+  const chips = element("div", "chips");
+  const total = data.entries.length;
+  ["すべて", ...data.categories].forEach((category) => {
+    const count = category === "すべて" ? total : data.counts[category] || 0;
+    const chip = element("button", "chip" + (activityFilter === category ? " active" : ""), `${category} ${count}`);
+    chip.addEventListener("click", () => {
+      activityFilter = category;
+      app.textContent = "";
+      renderActivityTab(data);
+    });
+    chips.appendChild(chip);
+  });
+  app.appendChild(chips);
+
+  const daysChips = element("div", "chips");
+  [7, 14, 31].forEach((days) => {
+    const chip = element("button", "chip" + (activityDays === days ? " active" : ""), `${days}日分`);
+    chip.addEventListener("click", () => {
+      if (activityDays === days) return;
+      activityDays = days;
+      delete loaded.activity;
+      showTab();
+    });
+    daysChips.appendChild(chip);
+  });
+  app.appendChild(daysChips);
+
+  const entries = data.entries.filter((entry) => activityFilter === "すべて" || entry.category === activityFilter);
+  if (!entries.length) {
+    app.appendChild(emptyText("この期間の記録はありません"));
+    return;
+  }
+
+  let currentDate = null;
+  let list = null;
+  entries.forEach((entry) => {
+    const date = entry.at.slice(0, 10);
+    if (date !== currentDate) {
+      currentDate = date;
+      app.appendChild(element("div", "date-label", formatDateWithWeekday(date)));
+      list = element("div", "list");
+      app.appendChild(list);
+    }
+    const nodes = [element("span", `cat cat-${entry.category}`, entry.category), entry.title];
+    if (entry.badge) nodes.push(element("span", "badge", entry.badge));
+    list.appendChild(expandableRow(formatTime(entry.at), nodes, entry.detail));
+  });
+
+  if (data.truncated) {
+    app.appendChild(element("p", "muted", "多すぎるため、新しいほうから1500件だけ出しています。"));
+  }
+}
+
+// ---------- ルール ----------
+
+function renderRulesTab(data) {
+  app.appendChild(element("h2", null, `会話ルール（${data.rules.length}件）`));
+  app.appendChild(
+    element("p", "muted", "LINEで「今後〇〇のときは△△して」と頼むと増えます。直す・消すときもLINEで頼んでください。")
+  );
+  if (!data.rules.length) {
+    app.appendChild(emptyText("会話ルールはありません"));
+  } else {
+    const list = element("div", "list");
+    data.rules.forEach((rule) => {
+      const row = element("div", "row", rule.text);
+      if (rule.updated_at) row.appendChild(element("div", "row-sub", formatDate(rule.updated_at)));
+      list.appendChild(row);
+    });
+    app.appendChild(list);
+  }
+
+  app.appendChild(element("h2", null, `自動ルール（${data.automation_rules.length}件）`));
+  app.appendChild(
+    element("p", "muted", "「〇〇になったら△△する」ルールです。ON/OFFや直すのは、家電操作の「自動ルール」からできます。")
+  );
+  if (!data.automation_rules.length) {
+    app.appendChild(emptyText("自動ルールはありません"));
+  } else {
+    const list = element("div", "list");
+    data.automation_rules.forEach((rule) => {
+      const row = element("div", "row");
+      const head = element("div", null, rule.title);
+      head.appendChild(element("span", "badge " + (rule.enabled ? "on" : "off"), rule.enabled ? "ON" : "OFF"));
+      row.appendChild(head);
+      row.appendChild(element("div", "row-sub", rule.description));
+      if (rule.last_run) {
+        row.appendChild(element("div", "row-sub", `前回: ${formatDateTime(rule.last_run.at)} ${rule.last_run.result}`));
+      }
+      list.appendChild(row);
+    });
+    app.appendChild(list);
+  }
+
+  app.appendChild(element("h2", null, "毎回AIに送っているプロンプト"));
+  app.appendChild(
+    element(
+      "p",
+      "muted",
+      "会話のたびに、下の「基本の指示」と「毎回付ける情報」を送っています。そのあとに、これまでの会話と今回の質問が続きます。"
+    )
+  );
+
+  const system = element("details");
+  system.appendChild(element("summary", null, `基本の指示（${data.system_prompt.length.toLocaleString()}文字）`));
+  const systemCard = element("div", "card");
+  systemCard.appendChild(element("pre", null, data.system_prompt));
+  system.appendChild(systemCard);
+  app.appendChild(system);
+
+  data.standing_blocks.forEach((block) => {
+    // 「【見出し】\n本文」の形なので、見出しを折りたたみの題名にする
+    const match = block.match(/^【(.+?)】\n?([\s\S]*)$/);
+    // 「会話ルール（必ず守ること。…）」のような長い見出しは、括弧の前までにする
+    const title = match ? match[1].split("（")[0] : "その他";
+    const body = match ? match[2] : block;
+    const details = element("details");
+    details.appendChild(element("summary", null, title));
+    const card = element("div", "card");
+    card.appendChild(element("pre", null, body));
+    details.appendChild(card);
+    app.appendChild(details);
+  });
+}
+
+// ---------- 不調 ----------
+
+function renderTroublesTab(data) {
+  const summary = element("div", "card");
+  summary.appendChild(element("div", "summary-sub", `直近${data.days}日の不調`));
+  summary.appendChild(element("div", "summary-number", `${data.total}件`));
+  summary.appendChild(element("div", "summary-sub", `うち24時間以内: ${data.last_24h}件`));
+  app.appendChild(summary);
+
+  if (!data.total) {
+    app.appendChild(emptyText("最近うまくいかなかったことはありません"));
+    return;
+  }
+
+  app.appendChild(element("h2", null, "内容ごと（最後に起きた順）"));
+  app.appendChild(element("p", "muted", "行を押すと、最後に起きたときの詳しい中身が開きます。"));
+  const groups = element("div", "list");
+  data.groups.forEach((group) => {
+    const nodes = [element("span", "badge warn", `${group.count}回`), " ", group.message];
+    const row = expandableRow(null, nodes, group.last_detail);
+    const span = group.count > 1
+      ? `${formatDateTime(group.first_at)} 〜 ${formatDateTime(group.last_at)}`
+      : formatDateTime(group.last_at);
+    row.insertBefore(element("div", "row-sub", `${group.where}・${span}`), row.children[1] || null);
+    groups.appendChild(row);
+  });
+  app.appendChild(groups);
+
+  const recent = element("details");
+  recent.style.marginTop = "16px";
+  recent.appendChild(element("summary", null, `新しい順にすべて（${data.recent.length}件）`));
+  const list = element("div", "list");
+  data.recent.forEach((trouble) => {
+    const row = expandableRow(formatDateTime(trouble.at), [trouble.message], trouble.detail);
+    row.insertBefore(element("div", "row-sub", trouble.where), row.children[1] || null);
+    list.appendChild(row);
+  });
+  recent.appendChild(list);
+  app.appendChild(recent);
+}
+
+// ---------- API使用量 ----------
+
+function money(usd, rate) {
+  if (usd === null || usd === undefined) return "";
+  if (rate) {
+    const yen = Math.round(usd * rate);
+    return yen === 0 && usd > 0 ? "1円未満" : `${yen.toLocaleString()}円`;
+  }
+  return `$${usd.toFixed(2)}`;
+}
+
+function moneyLong(usd, rate) {
+  const dollars = `$${usd.toFixed(2)}`;
+  if (rate && Math.round(usd * rate) === 0 && usd > 0) return "1円未満";
+  return rate ? `${Math.round(usd * rate).toLocaleString()}円（${dollars}）` : dollars;
+}
+
+function shiftMonth(monthText, delta) {
+  const [year, month] = monthText.split("-").map(Number);
+  const date = new Date(year, month - 1 + delta, 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+async function changeUsageMonth(monthText) {
+  usageMonth = monthText;
+  usageSelectedDate = null;
+  if (usageCache[monthText]) {
+    loaded.usage = usageCache[monthText];
+  } else {
+    delete loaded.usage;
+  }
+  showTab();
+}
+
+function renderGroups(groups, rate) {
+  const list = element("div", "list");
+  if (!groups.length) {
+    list.appendChild(element("div", "empty", "使用はありません"));
+    return list;
+  }
+  const top = groups[0].cost_usd || 1;
+  groups.forEach((group) => {
+    const row = element("div", "group-row");
+    const head = element("div", "group-head");
+    head.appendChild(element("span", null, group.name));
+    head.appendChild(element("b", null, moneyLong(group.cost_usd, rate)));
+    row.appendChild(head);
+    const bar = element("div", "bar");
+    const fill = element("div");
+    fill.style.width = `${Math.max(2, (group.cost_usd / top) * 100)}%`;
+    bar.appendChild(fill);
+    row.appendChild(bar);
+    if (group.parts.length > 1) {
+      const parts = element("div", "group-parts");
+      group.parts.forEach((part) => {
+        const line = element("div");
+        line.appendChild(element("span", null, part.kind));
+        line.appendChild(element("span", null, money(part.cost_usd, rate)));
+        parts.appendChild(line);
+      });
+      row.appendChild(parts);
+    }
+    list.appendChild(row);
+  });
+  return list;
+}
+
+function renderUsageTab(data) {
+  const rate = data.usd_to_jpy;
+  const [year, month] = data.month.split("-").map(Number);
+
+  const nav = element("div", "month-nav");
+  const previous = element("button", null, "‹");
+  previous.addEventListener("click", () => changeUsageMonth(shiftMonth(data.month, -1)));
+  const next = element("button", null, "›");
+  next.disabled = data.is_current_month;
+  next.addEventListener("click", () => changeUsageMonth(shiftMonth(data.month, 1)));
+  nav.appendChild(previous);
+  nav.appendChild(element("span", "month-title", `${year}年${month}月`));
+  nav.appendChild(next);
+  app.appendChild(nav);
+
+  const usedDays = data.days.filter((day) => day.cost_usd !== null);
+  const summary = element("div", "card");
+  summary.appendChild(element("div", "summary-sub", data.is_current_month ? "今月これまでの合計" : "この月の合計"));
+  summary.appendChild(element("div", "summary-number", money(data.total_usd, rate) || "$0.00"));
+  const subParts = [`$${data.total_usd.toFixed(2)}`];
+  if (usedDays.length) subParts.push(`1日平均 ${money(data.total_usd / usedDays.length, rate)}`);
+  if (rate) subParts.push(`1ドル=${rate.toFixed(1)}円で計算`);
+  summary.appendChild(element("div", "summary-sub", subParts.join("・")));
+  app.appendChild(summary);
+
+  // カレンダー（日曜はじまり）
+  const calendarCard = element("div", "card");
+  const calendar = element("div", "calendar");
+  WEEKDAYS.forEach((name, index) => {
+    calendar.appendChild(element("div", "weekday" + (index === 0 ? " sun" : index === 6 ? " sat" : ""), name));
+  });
+  const firstWeekday = new Date(year, month - 1, 1).getDay();
+  for (let blank = 0; blank < firstWeekday; blank++) calendar.appendChild(element("div", "day blank"));
+  const maxCost = Math.max(0.0001, ...usedDays.map((day) => day.cost_usd));
+  data.days.forEach((day) => {
+    const dayNumber = Number(day.date.slice(8, 10));
+    const cell = element("div", "day" + (day.cost_usd === null ? " future" : "") + (day.date === usageSelectedDate ? " selected" : ""));
+    cell.appendChild(element("div", "day-number", String(dayNumber)));
+    if (day.cost_usd !== null) {
+      cell.appendChild(element("div", "day-amount", day.cost_usd > 0 ? money(day.cost_usd, rate) : "－"));
+      // 使った額が多い日ほど濃い緑にする
+      const strength = day.cost_usd / maxCost;
+      cell.style.background = `rgba(6, 199, 85, ${0.06 + strength * 0.5})`;
+      cell.addEventListener("click", () => {
+        usageSelectedDate = usageSelectedDate === day.date ? null : day.date;
+        app.textContent = "";
+        renderUsageTab(data);
+        if (usageSelectedDate) document.getElementById("day-detail")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+    calendar.appendChild(cell);
+  });
+  calendarCard.appendChild(calendar);
+  app.appendChild(calendarCard);
+  app.appendChild(element("p", "muted", "日付を押すと、その日の内訳が出ます。日付の区切りはOpenAIの集計に合わせて日本時間の朝9時です。"));
+
+  const selected = data.days.find((day) => day.date === usageSelectedDate);
+  if (selected) {
+    const heading = element("h2", null, `${formatDateWithWeekday(selected.date)}の内訳: ${moneyLong(selected.cost_usd, rate)}`);
+    heading.id = "day-detail";
+    app.appendChild(heading);
+    app.appendChild(renderGroups(selected.groups, rate));
+  }
+
+  app.appendChild(element("h2", null, data.is_current_month ? "今月の内訳" : "この月の内訳"));
+  app.appendChild(renderGroups(data.groups, rate));
+  app.appendChild(
+    element(
+      "p",
+      "muted",
+      "gpt-5.6-terra＝会話など難しい判断、gpt-5.6-luna＝軽い判断（通知の文・意図の判定など）、まとめ処理＝夜にまとめて安く頼む分、キャッシュ＝同じ指示文を使い回して安くする仕組みです。"
+    )
+  );
+}
+
+// ---------- できること ----------
+
+function capabilityMatches(item, words) {
+  const text = `${item.title} ${item.summary} ${item.conditions} ${item.limitations}`.toLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
+function renderCapabilitiesTab(data) {
+  app.appendChild(
+    element("p", "muted", `リトルクッキーが自分のことを答えるときに読む説明書です（${data.total}件）。行を押すと詳しく出ます。`)
+  );
+  const search = element("input");
+  search.type = "search";
+  search.placeholder = "探す（例: 通知、エアコン）";
+  search.value = capabilitySearch;
+  app.appendChild(search);
+  const results = element("div");
+  app.appendChild(results);
+
+  const draw = () => {
+    results.textContent = "";
+    const words = capabilitySearch.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    data.groups.forEach((group) => {
+      const items = group.items.filter((item) => capabilityMatches(item, words));
+      if (!items.length) return;
+      shown += items.length;
+      const details = element("details");
+      if (words.length) details.open = true;
+      details.appendChild(element("summary", null, `${group.label}（${items.length}）`));
+      const list = element("div", "list");
+      items.forEach((item) => {
+        const row = element("div", "row clickable");
+        const head = element("div", null, item.title);
+        if (item.status !== "available") head.appendChild(element("span", "badge warn", item.status_label));
+        row.appendChild(head);
+        const body = element("div", "item-body");
+        [["できること", item.summary], ["動く条件", item.conditions], ["できないこと", item.limitations], ["説明書", item.docs]]
+          .filter(([, text]) => text)
+          .forEach(([label, text]) => {
+            const paragraph = element("p");
+            paragraph.appendChild(element("b", null, label + "　"));
+            paragraph.appendChild(document.createTextNode(text));
+            body.appendChild(paragraph);
+          });
+        row.appendChild(body);
+        row.addEventListener("click", () => row.classList.toggle("open"));
+        list.appendChild(row);
+      });
+      details.appendChild(list);
+      results.appendChild(details);
+    });
+    if (!shown) results.appendChild(emptyText("見つかりませんでした"));
+  };
+
+  search.addEventListener("input", () => {
+    capabilitySearch = search.value;
+    draw();
+  });
+  draw();
+}
+
+const RENDERERS = {
+  activity: renderActivityTab,
+  rules: renderRulesTab,
+  troubles: renderTroublesTab,
+  usage: renderUsageTab,
+  capabilities: renderCapabilitiesTab,
+};
+
+// ---------- 起動 ----------
+
+liff.init({ liffId: "2010907901-q0rIoeNw" })
+  .then(async () => {
+    // LINEの外（普通のブラウザ）で開いた場合はログインしてから表示する
+    if (!liff.isLoggedIn()) {
+      liff.login();
+      return;
+    }
+    try {
+      const saved = localStorage.getItem("dashboardTab");
+      if (TABS.some((tab) => tab.key === saved)) currentTab = saved;
+    } catch (error) {}
+    // 24時間以内の不調の件数をタブに出すため、不調だけは最初に読んでおく
+    callApi("/api/v1/dashboard/troubles")
+      .then((body) => {
+        loaded.troubles = body;
+        troubleCount = body.last_24h;
+        renderTabs();
+      })
+      .catch(() => {});
+    showTab();
+  })
+  .catch((error) => {
+    app.textContent = "読み込みに失敗しました: " + error.message;
+    app.className = "error";
+  });
+</script>
+</body>
+</html>

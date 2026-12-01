@@ -176,7 +176,6 @@ const TABS = [
   { key: "memory", label: "長期記憶", path: "/api/v1/profile/memory" },
   { key: "candidates", label: "候補", path: "/api/v1/profile/candidates" },
   { key: "health", label: "ヘルス", path: "/api/v1/profile/health" },
-  { key: "prompt", label: "ルール", path: "/api/v1/profile/prompt" },
 ];
 
 // 候補の種類の表示名
@@ -616,63 +615,10 @@ function renderHealthTab(data) {
   app.appendChild(list);
 }
 
-// ---------- ルールとプロンプト ----------
-
-function renderPromptTab(data) {
-  app.appendChild(element("h2", null, `会話ルール（${data.rules.length}件）`));
-  app.appendChild(
-    element("p", "muted", "LINEで「今後〇〇のときは△△して」と頼むと増えます。消したいときもLINEで頼んでください。")
-  );
-  if (!data.rules.length) {
-    app.appendChild(emptyText("会話ルールはありません"));
-  } else {
-    const list = element("div", "list");
-    data.rules.forEach((rule) => {
-      const row = element("div", "row", rule.text);
-      if (rule.updated_at) row.appendChild(element("div", "row-sub", formatDate(rule.updated_at)));
-      list.appendChild(row);
-    });
-    app.appendChild(list);
-  }
-
-  app.appendChild(element("h2", null, "毎回AIに送っているプロンプト"));
-  app.appendChild(
-    element(
-      "p",
-      "muted",
-      "会話のたびに、下の「基本の指示」と「毎回付ける情報」を送っています。そのあとに、これまでの会話と今回の質問が続きます。"
-    )
-  );
-
-  const system = element("details");
-  system.appendChild(element("summary", null, `基本の指示（${data.system_prompt.length.toLocaleString()}文字）`));
-  const systemCard = element("div", "card");
-  systemCard.style.borderRadius = "0 0 12px 12px";
-  systemCard.appendChild(element("pre", null, data.system_prompt));
-  system.appendChild(systemCard);
-  app.appendChild(system);
-
-  data.standing_blocks.forEach((block) => {
-    // 「【見出し】\n本文」の形なので、見出しを折りたたみの題名にする
-    const match = block.match(/^【(.+?)】\n?([\s\S]*)$/);
-    // 「会話ルール（必ず守ること。…）」のような長い見出しは、括弧の前までにする
-    const title = match ? match[1].split("（")[0] : "その他";
-    const body = match ? match[2] : block;
-    const details = element("details");
-    details.appendChild(element("summary", null, title));
-    const card = element("div", "card");
-    card.style.borderRadius = "0 0 12px 12px";
-    card.appendChild(element("pre", null, body));
-    details.appendChild(card);
-    app.appendChild(details);
-  });
-}
-
 const RENDERERS = {
   memory: renderMemoryTab,
   candidates: renderCandidatesTab,
   health: renderHealthTab,
-  prompt: renderPromptTab,
 };
 
 // ---------- 起動 ----------
