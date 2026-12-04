@@ -658,7 +658,7 @@ function renderUsageTab(data) {
   });
   calendarCard.appendChild(calendar);
   app.appendChild(calendarCard);
-  app.appendChild(element("p", "muted", "日付を押すと、その日の内訳が出ます。日付の区切りはOpenAIの集計に合わせて日本時間の朝9時です。"));
+  app.appendChild(element("p", "muted", "日付を押すと、その日の内訳が出ます。日付は日本時間の0時で区切っています（OpenAIは世界標準時の日ごとにしか金額を出さないため、時間ごとの使用量の割合で日に分けた目安です）。"));
 
   const selected = data.days.find((day) => day.date === usageSelectedDate);
   if (selected) {
