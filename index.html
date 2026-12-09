@@ -278,6 +278,9 @@ function renderOverview() {
   // 「〇〇になったら△△する」自動ルール（2026-11-30追加）
   renderRulesOverviewCard(list);
 
+  // LINEで頼んだ時間指定のリマインダー（2026-12-10追加）
+  renderRemindersOverviewCard(list);
+
   fetchStatuses();
   fetchAlarmOverviewStatus();
   fetchBedtimeOffStatus();
@@ -1395,6 +1398,124 @@ async function saveRule(rule) {
   }
 }
 
+// ---------- リマインダー（LINEで頼んだ時間指定のお知らせ、2026-12-10追加） ----------
+//
+// 一覧画面のカード（件数）と、リマインダーの画面（?device=reminders）からなる。
+// リマインダーはLINEで頼んで登録し、ここでは見る・取り消すだけ。
+
+const REMINDERS_API = "/api/v1/appliances/reminders";
+
+const REMINDER_STATUS_LABELS = { sent: "送った", failed: "送れなかった" };
+
+// 「2026-12-10T20:00:00」→「12/10(水) 20:00」
+function formatReminderTime(text) {
+  const date = new Date(text);
+  if (isNaN(date)) return text;
+  const weekday = "日月火水木金土"[date.getDay()];
+  const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  return `${date.getMonth() + 1}/${date.getDate()}(${weekday}) ${time}`;
+}
+
+function renderRemindersOverviewCard(list) {
+  const card = el(`
+    <div class="card device-card" id="card-reminders" style="cursor: pointer;">
+      <div>
+        <div class="device-name">リマインダー</div>
+        <div class="device-status loading" id="status-reminders-overview">確認中...</div>
+        <div class="bedtime-note">LINEで「20時にゴミ出し教えて」と頼んだもの</div>
+      </div>
+      <div class="chevron">›</div>
+    </div>
+  `);
+  card.addEventListener("click", () => {
+    location.href = "?device=reminders";
+  });
+  list.appendChild(card);
+  fetchRemindersOverviewStatus();
+}
+
+async function fetchRemindersOverviewStatus() {
+  const statusEl = document.getElementById("status-reminders-overview");
+  if (!statusEl) return;
+
+  try {
+    const data = await callApi(REMINDERS_API);
+    statusEl.classList.remove("loading", "error");
+    statusEl.textContent = data.pending.length
+      ? `${data.pending.length}件（次: ${formatReminderTime(data.pending[0].trigger_at)}）`
+      : "予約はありません";
+  } catch (error) {
+    statusEl.classList.remove("loading");
+    statusEl.classList.add("error");
+    statusEl.textContent = "取得できませんでした";
+  }
+}
+
+function renderRemindersDetail() {
+  app.appendChild(el(`<a class="back-link" href="?">← 一覧へ戻る</a>`));
+  app.appendChild(el(`<h1>リマインダー</h1>`));
+  app.appendChild(el(`
+    <p class="hint">LINEで「20時になったらゴミ出し思い出させて」「30分後に薬飲むの教えて」のように頼むと、その時刻にLINEで知らせます（1回きり）。毎日・毎週くり返したいときは「自動ルール」を使います。</p>
+  `));
+  app.appendChild(el(`<div id="reminder-list"><div class="card">読み込み中...</div></div>`));
+  loadReminders();
+}
+
+async function loadReminders() {
+  const listEl = document.getElementById("reminder-list");
+  try {
+    renderReminderList(await callApi(REMINDERS_API));
+  } catch (error) {
+    listEl.innerHTML = `<div class="card">取得できませんでした（${escapeHtml(error.message)}）</div>`;
+  }
+}
+
+function renderReminderList(data) {
+  const listEl = document.getElementById("reminder-list");
+  listEl.innerHTML = "";
+
+  listEl.appendChild(el(`<p class="form-title">これから送るもの（${data.pending.length}件）</p>`));
+  if (!data.pending.length) {
+    listEl.appendChild(el(`<div class="card">予約されているリマインダーはありません。</div>`));
+  }
+  for (const reminder of data.pending) {
+    const card = el(`
+      <div class="card rule-card">
+        <div class="device-name">${escapeHtml(formatReminderTime(reminder.trigger_at))}</div>
+        <div class="rule-description">${escapeHtml(reminder.message_text)}</div>
+        <div class="rule-actions">
+          <button class="danger-button" data-role="cancel">取り消す</button>
+        </div>
+      </div>
+    `);
+    card.querySelector('[data-role="cancel"]').addEventListener("click", () => cancelReminder(reminder));
+    listEl.appendChild(card);
+  }
+
+  listEl.appendChild(el(`<p class="form-title" style="margin-top: 20px;">最近送ったもの（${data.recent_days}日・${data.recent.length}件）</p>`));
+  if (!data.recent.length) {
+    listEl.appendChild(el(`<div class="card">ありません。</div>`));
+  }
+  for (const reminder of data.recent) {
+    listEl.appendChild(el(`
+      <div class="card rule-card">
+        <div class="bedtime-note">${escapeHtml(formatReminderTime(reminder.trigger_at))}・${escapeHtml(REMINDER_STATUS_LABELS[reminder.status] || reminder.status)}</div>
+        <div class="rule-description">${escapeHtml(reminder.message_text)}</div>
+      </div>
+    `));
+  }
+}
+
+async function cancelReminder(reminder) {
+  if (!confirm(`${formatReminderTime(reminder.trigger_at)}の「${reminder.message_text}」を取り消しますか？`)) return;
+  try {
+    await callApi(`${REMINDERS_API}/${reminder.id}/cancel`, { method: "POST" });
+  } catch (error) {
+    alert("取り消せませんでした（もう送ってあるかもしれません）");
+  }
+  await loadReminders();
+}
+
 // ---------- 起動時のルーティング ----------
 //
 // リッチメニューのボタンは https://liff.line.me/{liffId}?device=lighting
@@ -1426,6 +1547,8 @@ liff.init({ liffId: "2010907901-q0rIoeNw" })
       renderAlarmDetail();
     } else if (currentDevice === "rules") {
       renderRulesDetail();
+    } else if (currentDevice === "reminders") {
+      renderRemindersDetail();
     } else {
       renderOverview();
     }
