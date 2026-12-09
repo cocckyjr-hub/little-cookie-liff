@@ -176,6 +176,7 @@ const TABS = [
   { key: "memory", label: "長期記憶", path: "/api/v1/profile/memory" },
   { key: "candidates", label: "候補", path: "/api/v1/profile/candidates" },
   { key: "health", label: "ヘルス", path: "/api/v1/profile/health" },
+  { key: "watches", label: "見守り", path: "/api/v1/profile/watches" },
 ];
 
 // 候補の種類の表示名
@@ -615,10 +616,71 @@ function renderHealthTab(data) {
   app.appendChild(list);
 }
 
+// ---------- 見守り（2026-12-09追加） ----------
+
+function renderTipRow(tip, dateLabel) {
+  const row = element("div", "row");
+  row.appendChild(element("div", null, tip.topic));
+  row.appendChild(element("div", "row-sub", tip.content));
+  const meta = [dateLabel, tip.reason ? `きっかけ: ${tip.reason}` : ""].filter(Boolean).join("・");
+  if (meta) row.appendChild(element("div", "row-sub", meta));
+  return row;
+}
+
+function renderWatchesTab(data) {
+  app.appendChild(element("h2", null, `見守っていること（${data.watches.length}）`));
+  app.appendChild(
+    element(
+      "p",
+      "muted",
+      "すぐ伝えるほどではないけれど、あとで動きがありそうなこと（夜の通知を作るときにAIが決めます）。見直す日に改めて考え、" +
+        "変化や新しい情報があれば【リトルクッキーからのお知らせ】で知らせます。もう要らないものは「見守りをやめる」で外せます。" +
+        "決まった条件で必ず知らせてほしいことは、LINEで「〇〇からメールが来たら教えて」のように頼むと自動ルールになります。"
+    )
+  );
+  if (!data.watches.length) {
+    app.appendChild(emptyText("見守っていることはありません"));
+  } else {
+    data.watches.forEach((tip) => {
+      const card = element("div", "card");
+      card.appendChild(renderTipRow(tip, tip.remind_on ? `${formatDate(tip.remind_on)}に見直す` : ""));
+      const buttons = element("div", "buttons");
+      const stop = element("button", "danger", "見守りをやめる");
+      stop.addEventListener("click", () => closeWatch(tip, stop));
+      buttons.appendChild(stop);
+      card.appendChild(buttons);
+      app.appendChild(card);
+    });
+  }
+
+  app.appendChild(element("h2", null, `最近届けたお知らせ（${data.recent_days}日・${data.recent_tips.length}件）`));
+  if (!data.recent_tips.length) {
+    app.appendChild(emptyText("ありません"));
+    return;
+  }
+  const sent = element("div", "list");
+  data.recent_tips.forEach((tip) => sent.appendChild(renderTipRow(tip, formatDate(tip.notification_date))));
+  app.appendChild(sent);
+}
+
+async function closeWatch(tip, button) {
+  if (!confirm(`「${tip.topic}」の見守りをやめますか？`)) return;
+  button.disabled = true;
+  try {
+    loaded.watches = await callApi(`/api/v1/profile/watches/${tip.id}/close`, { method: "POST" });
+    toast("見守りをやめました");
+    showTab();
+  } catch (error) {
+    toast(error.message);
+    button.disabled = false;
+  }
+}
+
 const RENDERERS = {
   memory: renderMemoryTab,
   candidates: renderCandidatesTab,
   health: renderHealthTab,
+  watches: renderWatchesTab,
 };
 
 // ---------- 起動 ----------
