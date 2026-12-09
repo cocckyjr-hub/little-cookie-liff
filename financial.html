@@ -503,7 +503,7 @@ const TABS = [
 let currentTab = "pay";
 let incomeData = null;
 let subsData = null;
-let pollTimer = null;
+const pollTimers = {};
 
 function renderTabs() {
   const tabsNode = document.getElementById("tabs");
@@ -609,38 +609,38 @@ function monthLabel(payMonth) {
 function importStatusText(status) {
   if (status.running) {
     return status.total
-      ? `読み取り中… ${status.done}/${status.total}件`
+      ? `${status.message || "読み取り中"}… ${status.done}/${status.total}件`
       : status.message || "ドライブを確認しています";
   }
   return status.message || "";
 }
 
-function renderImportBox() {
+// 「更新」のように、押すと裏で取り込みを始め、終わるまで数秒ごとに進み具合を確かめるボタンの枠。
+// 給与の資料（ドライブ）と、ふるさと納税（メール）で別々に使う（2026-12-09、本人の希望でボタンを分けた）
+function renderRefreshBox({ key, title, buttonLabel, description, refreshPath, statusPath }) {
   const box = element("div", "card");
   const row = element("div", "title-row");
-  row.appendChild(element("div", "name", "給与の資料"));
-  const button = element("button", "primary", "更新");
+  row.appendChild(element("div", "name", title));
+  const button = element("button", "primary", buttonLabel);
   row.appendChild(button);
   box.appendChild(row);
-  box.appendChild(
-    element("div", "muted", "Googleドライブ「80_AI/お金」の給与・賞与・源泉徴収票のPDFのうち、まだ読んでいない物を読み込みます。")
-  );
-  const status = element("div", "status", importStatusText(incomeData.import_status));
+  box.appendChild(element("div", "muted", description));
+  const status = element("div", "status", importStatusText(incomeData[key]));
   box.appendChild(status);
 
   async function poll() {
-    clearTimeout(pollTimer);
+    clearTimeout(pollTimers[key]);
     try {
-      const latest = await callApi("/api/v1/financial/income/status");
+      const latest = await callApi(statusPath);
       status.textContent = importStatusText(latest);
       if (latest.running) {
         button.disabled = true;
-        pollTimer = setTimeout(poll, 3000);
+        pollTimers[key] = setTimeout(poll, 3000);
         return;
       }
       button.disabled = false;
       incomeData = await callApi("/api/v1/financial/income");
-      incomeData.import_status = latest;
+      incomeData[key] = latest;
       if (currentTab === "income") {
         listScrollY = window.scrollY;
         await showList();
@@ -654,16 +654,40 @@ function renderImportBox() {
 
   button.addEventListener("click", () =>
     runAction(button, async () => {
-      const result = await send("POST", "/api/v1/financial/income/refresh");
+      const result = await send("POST", refreshPath);
       status.textContent = importStatusText(result);
-      pollTimer = setTimeout(poll, 2000);
+      pollTimers[key] = setTimeout(poll, 2000);
     })
   );
-  if (incomeData.import_status.running) {
+  if (incomeData[key].running) {
     button.disabled = true;
-    pollTimer = setTimeout(poll, 3000);
+    pollTimers[key] = setTimeout(poll, 3000);
   }
   return box;
+}
+
+function renderImportBox() {
+  return renderRefreshBox({
+    key: "import_status",
+    title: "給与の資料",
+    buttonLabel: "更新",
+    description: "Googleドライブ「10_私用/お金」の給与・賞与・源泉徴収票のPDFのうち、まだ読んでいない物を読み込みます。",
+    refreshPath: "/api/v1/financial/income/refresh",
+    statusPath: "/api/v1/financial/income/status",
+  });
+}
+
+function renderFurusatoMailBox() {
+  return renderRefreshBox({
+    key: "furusato_import_status",
+    title: "メールから寄付を取り込む",
+    buttonLabel: "取り込む",
+    description:
+      "Gmail・Yahoo!メール・iCloudメールから今年のふるさと納税の申し込みのメールを探し、まだ記録していない寄付を足します" +
+      "（寄付受付番号で二重に入れません）。まだ読んでいないメール1通につき軽いAIを1回使います（1通1円未満）。",
+    refreshPath: "/api/v1/financial/furusato/refresh",
+    statusPath: "/api/v1/financial/furusato/status",
+  });
 }
 
 function furusatoCard(furusato) {
@@ -736,6 +760,7 @@ function furusatoCard(furusato) {
 function donationSection(furusato) {
   const fragment = document.createDocumentFragment();
   fragment.appendChild(element("h2", null, `${furusato.year}年の寄付（${furusato.donations.length}）`));
+  fragment.appendChild(renderFurusatoMailBox());
 
   const form = element("div", "card");
   const today = new Date();
@@ -771,7 +796,10 @@ function donationSection(furusato) {
       const row = element("div", "row");
       const body = element("div", "row-body");
       body.appendChild(element("div", "row-title", `${donation.municipality}　${yen(donation.amount)}`));
-      body.appendChild(element("div", "row-sub", donation.donation_date));
+      body.appendChild(
+        element("div", "row-sub", donation.donation_date + (donation.source === "mail" ? "・メールから" : ""))
+      );
+      if (donation.notes) body.appendChild(element("div", "row-sub", donation.notes));
       row.appendChild(body);
       const remove = element("button", "small-danger", "消す");
       remove.addEventListener("click", () => {
