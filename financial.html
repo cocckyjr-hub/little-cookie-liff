@@ -119,6 +119,17 @@
   .inline-label { font-size: 12px; color: #666; white-space: nowrap; }
   button.secondary { background: #e0e0e0; color: #333; }
   .year-summary { font-size: 14px; font-weight: bold; color: #444; margin: 0 0 8px; }
+  /* 家計タブ（2026-12-12追加） */
+  .month-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .month-nav button { background: #e0e0e0; color: #333; padding: 6px 14px; }
+  .month-title { font-size: 17px; font-weight: bold; }
+  .money-row { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 6px 0; border-top: 1px solid #eee; }
+  .money-row:first-child { border-top: none; }
+  .money-row .amount { font-weight: bold; white-space: nowrap; }
+  .money-row.sub { font-size: 13px; color: #666; padding-left: 12px; }
+  .money-row.excluded { color: #aaa; }
+  .compare-up { color: #cc3300; font-size: 12px; }
+  .compare-down { color: #06c755; font-size: 12px; }
   .toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
     background: rgba(0, 0, 0, 0.8); color: white; padding: 8px 16px; border-radius: 18px;
@@ -497,6 +508,7 @@ function renderPaymentTab() {
 
 const TABS = [
   { key: "pay", label: "支払い" },
+  { key: "household", label: "家計" },
   { key: "income", label: "収入" },
   { key: "subs", label: "サブスク" },
 ];
@@ -528,6 +540,10 @@ async function showList() {
       if (!overview) overview = await callApi("/api/v1/financial/overview");
       app.textContent = "";
       renderPaymentTab();
+    } else if (currentTab === "household") {
+      if (!householdData) householdData = await callApi(householdPath(householdMonth));
+      app.textContent = "";
+      renderHouseholdTab();
     } else if (currentTab === "income") {
       if (!incomeData) incomeData = await callApi("/api/v1/financial/income");
       app.textContent = "";
@@ -994,6 +1010,195 @@ function showSubscriptionForm(item) {
   }
   box.appendChild(buttons);
   showDetail(box);
+}
+
+// ---------- 家計タブ（Zaimから毎晩取り込んだ明細、2026-12-12追加） ----------
+
+let householdData = null;
+let householdMonth = null; // nullなら今月
+
+function householdPath(month) {
+  return "/api/v1/financial/household" + (month ? `?month=${month}` : "");
+}
+
+function shiftMonth(month, delta) {
+  const [year, number] = month.split("-").map(Number);
+  const index = year * 12 + (number - 1) + delta;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+}
+
+function monthTitle(month) {
+  return `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`;
+}
+
+// 前の数か月の平均と比べた一言（平均が無ければ空）
+function compareText(amount, average) {
+  if (average === null || average === undefined || average === 0) return null;
+  const diff = amount - average;
+  const node = element("span", diff > 0 ? "compare-up" : "compare-down",
+    `　平均より${diff > 0 ? "+" : "−"}${yen(Math.abs(diff))}`);
+  return node;
+}
+
+function moneyRow(label, amount, className, extra) {
+  const row = element("div", "money-row" + (className ? " " + className : ""));
+  const left = element("span", null, label);
+  if (extra) left.appendChild(extra);
+  row.appendChild(left);
+  row.appendChild(element("span", "amount", yen(amount)));
+  return row;
+}
+
+async function changeHouseholdMonth(month) {
+  householdMonth = month;
+  householdData = null;
+  listScrollY = 0;
+  await showList();
+}
+
+function householdSummaryCard(data) {
+  const box = element("div", "card");
+  const nav = element("div", "month-nav");
+  const prev = element("button", null, "‹ 前の月");
+  prev.addEventListener("click", () => changeHouseholdMonth(shiftMonth(data.month, -1)));
+  const next = element("button", null, "次の月 ›");
+  next.addEventListener("click", () => changeHouseholdMonth(shiftMonth(data.month, 1)));
+  nav.appendChild(prev);
+  nav.appendChild(element("div", "month-title", monthTitle(data.month)));
+  nav.appendChild(next);
+  box.appendChild(nav);
+
+  const big = element("div", "big-number");
+  big.appendChild(element("div", "big-label", "支出"));
+  big.appendChild(element("div", "big-value", yen(data.spending_total)));
+  box.appendChild(big);
+  if (data.average_total !== null) {
+    box.appendChild(moneyRow(`前の${data.compare_months}か月の平均`, data.average_total, "sub",
+      compareText(data.spending_total, data.average_total)));
+  }
+  box.appendChild(moneyRow("収入", data.income_total, "sub"));
+  box.appendChild(element("div", "muted", "Zaimで「集計に含めない」にした物と、振替は入っていません。"));
+  return box;
+}
+
+function householdStatusText(status) {
+  if (status.running) return "Zaimから取り込んでいます…";
+  const last = status.last_success_at ? `最後に取り込んだ時刻: ${formatDate(status.last_success_at.slice(0, 10))} ${status.last_success_at.slice(11, 16)}` : "まだ取り込んでいません";
+  if (status.last_status === "login_required") {
+    return `Zaimのログインが切れています。パソコンで「${status.login_command}」を実行してログインしてください。（${last}）`;
+  }
+  if (status.last_status === "failed") return `前回は取り込めませんでした（${status.last_message || ""}）。${last}`;
+  return last;
+}
+
+function householdRefreshCard(data) {
+  const box = element("div", "card");
+  const row = element("div", "title-row");
+  row.appendChild(element("div", "name", "Zaimから取り込む"));
+  const button = element("button", "primary", "更新");
+  row.appendChild(button);
+  box.appendChild(row);
+  box.appendChild(element("div", "muted", "毎晩4時ごろ、先月の1日から今日までの明細を自動で取り込み直しています。今すぐ取り込みたいときに押してください（AIは使いません）。"));
+  const status = element("div", "status", householdStatusText(data.import_status));
+  box.appendChild(status);
+
+  async function poll() {
+    clearTimeout(pollTimers.household);
+    try {
+      const latest = await callApi("/api/v1/financial/household/status");
+      status.textContent = householdStatusText(latest);
+      if (latest.running) {
+        button.disabled = true;
+        pollTimers.household = setTimeout(poll, 3000);
+        return;
+      }
+      button.disabled = false;
+      householdData = null;
+      if (currentTab === "household") {
+        listScrollY = window.scrollY;
+        await showList();
+        toast(latest.last_message || "取り込みが終わりました");
+      }
+    } catch (error) {
+      status.textContent = "様子を確認できませんでした: " + error.message;
+      button.disabled = false;
+    }
+  }
+
+  button.addEventListener("click", () =>
+    runAction(button, async () => {
+      const result = await send("POST", "/api/v1/financial/household/refresh");
+      status.textContent = result.started ? "Zaimから取り込んでいます…" : householdStatusText(result);
+      button.disabled = true;
+      pollTimers.household = setTimeout(poll, 5000);
+    })
+  );
+  if (data.import_status.running) {
+    button.disabled = true;
+    pollTimers.household = setTimeout(poll, 3000);
+  }
+  return box;
+}
+
+function transactionLabel(item) {
+  return [item.shop, item.item_name].filter(Boolean).join("・") || item.subcategory || item.category || "（名前なし）";
+}
+
+const KIND_LABELS = { payment: "", income: "収入・", transfer: "振替・", balance: "残高調整・" };
+
+function transactionRow(item) {
+  const label = `${Number(item.date.slice(5, 7))}/${Number(item.date.slice(8, 10))} ${transactionLabel(item)}`;
+  const sub = element("div", "muted",
+    `${KIND_LABELS[item.kind] || ""}${item.category || "未分類"}${item.subcategory ? "／" + item.subcategory : ""}` +
+    `${item.from_account ? "・" + item.from_account : ""}${item.excluded ? "・集計に含めない" : ""}`);
+  const wrapper = element("div", "money-row" + (item.excluded || item.kind !== "payment" ? " excluded" : ""));
+  const left = element("div");
+  left.appendChild(element("div", null, label));
+  left.appendChild(sub);
+  if (item.memo) left.appendChild(element("div", "muted", item.memo));
+  wrapper.appendChild(left);
+  wrapper.appendChild(element("span", "amount", yen(item.amount)));
+  return wrapper;
+}
+
+function showCategoryDetail(data, category) {
+  const box = element("div", "card");
+  box.appendChild(element("div", "name", `${monthTitle(data.month)}の${category.name}`));
+  box.appendChild(moneyRow("合計", category.amount, null, compareText(category.amount, category.average)));
+  category.subcategories.forEach((sub) => box.appendChild(moneyRow(`${sub.name}（${sub.count}件）`, sub.amount, "sub")));
+  box.appendChild(element("h2", null, "明細"));
+  data.transactions
+    .filter((item) => item.kind === "payment" && !item.excluded && (item.category || "未分類") === category.name)
+    .forEach((item) => box.appendChild(transactionRow(item)));
+  showDetail(box);
+}
+
+function renderHouseholdTab() {
+  const data = householdData;
+  householdMonth = data.month;
+  app.appendChild(householdSummaryCard(data));
+  app.appendChild(householdRefreshCard(data));
+
+  app.appendChild(
+    listSection("カテゴリ", data.categories, (category) => {
+      const average = category.average ? `・平均${yen(category.average)}` : "";
+      return listRow(category.name, { text: `${yen(category.amount)}（${category.count}件）${average}` }, null,
+        () => showCategoryDetail(data, category));
+    }, "この月の支出はありません")
+  );
+
+  app.appendChild(element("h2", null, "支払元"));
+  const accounts = element("div", "card");
+  if (!data.accounts.length) accounts.appendChild(element("div", "muted", "ありません"));
+  data.accounts.forEach((account) => accounts.appendChild(moneyRow(`${account.name}（${account.count}件）`, account.amount)));
+  app.appendChild(accounts);
+
+  const shown = data.transactions.length < data.transaction_count ? `・新しい${data.transactions.length}件` : "";
+  app.appendChild(element("h2", null, `明細（${data.transaction_count}件${shown}）`));
+  const list = element("div", "card");
+  if (!data.transactions.length) list.appendChild(element("div", "muted", "ありません"));
+  data.transactions.forEach((item) => list.appendChild(transactionRow(item)));
+  app.appendChild(list);
 }
 
 // ---------- 詳細ページ ----------
