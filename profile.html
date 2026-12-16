@@ -454,7 +454,9 @@ function proposalCard(proposal) {
   // 自分で書き直す（質問のときは最初から答えの欄を出す）
   const editor = element("textarea");
   editor.value = isQuestion ? "" : proposal.new_content || proposal.item_text;
-  editor.placeholder = isQuestion ? "答えを書くと、その内容で記憶を書き直します" : "長期記憶に残したい文に書き直してください";
+  editor.placeholder = isQuestion
+    ? "答えを書いてください（短くてOK。リトルクッキーが意味を汲んで記憶を直し、LINEで知らせます）"
+    : "長期記憶に残したい文に書き直してください";
   editor.hidden = !isQuestion;
   card.appendChild(editor);
 
@@ -474,7 +476,11 @@ function proposalCard(proposal) {
   };
 
   if (isQuestion) {
-    add("答えを保存", "primary", saveRewrite);
+    // 答えはそのまま上書きせず、AIが解釈して直す（2026-12-16、本人の希望）
+    add("答えを送る", "primary", (disabled) => {
+      if (!editor.value.trim()) { toast("答えを書いてください"); return; }
+      decideProposal(proposal.id, "answer", disabled, { answer: editor.value });
+    });
   } else {
     add(proposal.action === "remove" ? "外す" : "この文に直す", "primary", (disabled) => decideProposal(proposal.id, "apply", disabled));
     const rewrite = add("自分で書き直す", "secondary", (disabled) => {
@@ -502,7 +508,12 @@ async function decideProposal(proposalId, decision, buttons, body) {
     });
     candidateCount = countCandidates(loaded.candidates);
     delete loaded.memory;
-    toast({ apply: "記憶を直しました", rewrite: "書き直しました", dismiss: "今の記憶のまま残しました" }[decision]);
+    toast({
+      apply: "記憶を直しました",
+      rewrite: "書き直しました",
+      answer: "答えを受け取りました。記憶を直したらLINEで知らせます",
+      dismiss: "今の記憶のまま残しました",
+    }[decision]);
     showTab();
   } catch (error) {
     toast(error.message);
