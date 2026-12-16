@@ -219,6 +219,20 @@ function renderOverview() {
   const list = el(`<div></div>`);
   app.appendChild(list);
 
+  // 目覚ましはいちばん上に出す（2026-12-16、本人の希望）
+  const alarmCard = el(`
+    <div class="card device-card" id="card-alarm" style="cursor: pointer;">
+      <div>
+        <div class="device-name">目覚まし</div>
+        <div class="device-status loading" id="status-alarm-overview">確認中...</div>
+      </div>
+    </div>
+  `);
+  alarmCard.addEventListener("click", () => {
+    location.href = "?device=alarm";
+  });
+  list.appendChild(alarmCard);
+
   for (const device of DEVICES) {
     const card = el(`
       <div class="card device-card" id="card-${device.key}">
@@ -243,19 +257,6 @@ function renderOverview() {
       setPowerState(device.key, "off");
     });
   }
-
-  const alarmCard = el(`
-    <div class="card device-card" id="card-alarm" style="cursor: pointer;">
-      <div>
-        <div class="device-name">目覚まし</div>
-        <div class="device-status loading" id="status-alarm-overview">確認中...</div>
-      </div>
-    </div>
-  `);
-  alarmCard.addEventListener("click", () => {
-    location.href = "?device=alarm";
-  });
-  list.appendChild(alarmCard);
 
   // 寝る時間の自動オフ（起きる時刻の8時間前に、Chromeキャスト・照明・エアコンを消す）
   const bedtimeCard = el(`
