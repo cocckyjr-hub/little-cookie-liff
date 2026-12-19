@@ -1085,7 +1085,7 @@ function householdStatusText(status) {
   if (status.running) return "Zaimから取り込んでいます…";
   const last = status.last_success_at ? `最後に取り込んだ時刻: ${formatDate(status.last_success_at.slice(0, 10))} ${status.last_success_at.slice(11, 16)}` : "まだ取り込んでいません";
   if (status.last_status === "login_required") {
-    return `Zaimのログインが切れています。パソコンで「${status.login_command}」を実行して、Zaimのメールアドレスとパスワードを入れてください（次からは自動でログインし直します）。（${last}）`;
+    return `Zaimのログインが切れています。パソコンで「${status.login_command}」を実行してログインしてください。（${last}）`;
   }
   if (status.last_status === "failed") return `前回は取り込めませんでした（${status.last_message || ""}）。${last}`;
   return last;
