@@ -1085,10 +1085,13 @@ function householdStatusText(status) {
   if (status.running) return "Zaimから取り込んでいます…";
   const last = status.last_success_at ? `最後に取り込んだ時刻: ${formatDate(status.last_success_at.slice(0, 10))} ${status.last_success_at.slice(11, 16)}` : "まだ取り込んでいません";
   if (status.last_status === "login_required") {
-    return `Zaimのログインが切れています。パソコンで「${status.login_command}」を実行してログインしてください。（${last}）`;
+    return `Zaimのログインが切れています。${status.login_help}。（${last}）`;
   }
-  if (status.last_status === "failed") return `前回は取り込めませんでした（${status.last_message || ""}）。${last}`;
-  return last;
+  // ふだんのChromeの拡張機能が15分以上聞きに来ていない（Chromeが閉じている・拡張機能が止まっている）
+  const silent = status.extension_alive === false
+    ? "パソコンのChromeが閉じているか、Zaimの拡張機能が止まっているようです。Chromeを開くと取り込みます。" : "";
+  if (status.last_status === "failed") return `${silent}前回は取り込めませんでした（${status.last_message || ""}）。${last}`;
+  return `${silent}${last}`;
 }
 
 function householdRefreshCard(data) {
